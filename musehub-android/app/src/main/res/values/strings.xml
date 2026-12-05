@@ -8,4 +8,5 @@
     <string name="send_prompt">Kirim Prompt</string>
     <string name="batch_queue">Batch Queue</string>
     <string name="reload">Muat Ulang</string>
+    <string name="open_room">Ruang Bersama — Tugas &amp; Pikiran Antar Akun</string>
 </resources>
