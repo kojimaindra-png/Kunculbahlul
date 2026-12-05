@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <application
+        android:name=".MuseHubApp"
+        android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.MuseHub"
+        android:usesCleartextTraffic="false">
+
+        <!-- Layar utama (proses default). Layar ini TIDAK membuat WebView,
+             supaya direktori data WebView default tidak terkunci di proses ini. -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Satu Activity per slot akun, masing-masing di proses Android
+             terpisah. Di dalam proses itu, BaseAccountActivity memanggil
+             WebView.setDataDirectorySuffix("slotN") SEBELUM WebView dibuat,
+             jadi cookie & storage tiap slot benar-benar terpisah. -->
+        <activity
+            android:name=".account.Slot1Activity"
+            android:exported="false"
+            android:process=":slot1"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+        <activity
+            android:name=".account.Slot2Activity"
+            android:exported="false"
+            android:process=":slot2"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+        <activity
+            android:name=".account.Slot3Activity"
+            android:exported="false"
+            android:process=":slot3"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+        <activity
+            android:name=".account.Slot4Activity"
+            android:exported="false"
+            android:process=":slot4"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+        <activity
+            android:name=".account.Slot5Activity"
+            android:exported="false"
+            android:process=":slot5"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+    </application>
+
+</manifest>
