@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">MuseHub</string>
+    <string name="app_name">MuseHub Studio</string>
     <string name="accounts_title">Akun Muse</string>
     <string name="accounts_subtitle">Maksimal 5 akun, tiap akun sesi login terpisah</string>
     <string name="add_account">+ Tambah Akun</string>
