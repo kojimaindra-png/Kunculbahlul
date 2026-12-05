@@ -13,8 +13,8 @@ android {
         // per slot akun) baru tersedia mulai API 28.
         minSdk = 28
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0-android-mvp"
+        versionCode = 2
+        versionName = "1.1.0-room"
     }
 
     buildTypes {
