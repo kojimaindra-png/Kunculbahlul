@@ -11,6 +11,14 @@ referensi — pola `memory.py` MusangAPI. **Papan studio animasi (baru):**
 Ruang Bersama kini tampil sebagai papan Kanban produksi animasi. Lihat
 "Ruang Bersama" di bawah.
 
+**Install berdampingan dengan v1.1 (baru):** v1.2 ini `applicationId`-nya
+`com.musehub.studio` dan nama aplikasinya **MuseHub Studio** — SENGAJA
+beda dari v1.1 (`com.musehub.android`, "MuseHub"), supaya ter-install
+sebagai aplikasi terpisah di samping v1.1. Tidak perlu uninstall v1.1
+dan tidak kena konflik tanda tangan debug. v1.1 tetap ter-install dan
+datanya tidak tersentuh. Konsekuensinya: di MuseHub Studio ini akun &
+login harus ditambahkan lagi dari nol (datanya terpisah).
+
 **Tidak ada fitur pembuatan akun massal** — sama seperti versi desktop,
 aplikasi ini hanya mengelola akun yang memang milik pengguna sendiri.
 
@@ -155,7 +163,7 @@ Android SDK 34 dan JDK 17 (sudah termasuk di Android Studio).
    aplikasi **mengatakannya terang-terangan** di pesan yang muncul.
 6. Upload file dari halaman Muse didukung lewat pemilih file sistem.
    Unduhan dari halaman disimpan ke folder unduhan khusus aplikasi
-   (`Android/data/com.musehub.android/files/Download/`).
+   (`Android/data/com.musehub.studio/files/Download/`).
 
 ## Fitur v1
 
@@ -219,7 +227,7 @@ musehub-android/
 ├── gradle.properties
 ├── gradle/wrapper/gradle-wrapper.properties
 └── app/
-    ├── build.gradle.kts        # namespace/applicationId com.musehub.android, minSdk 28
+    ├── build.gradle.kts        # namespace com.musehub.android, applicationId com.musehub.studio, minSdk 28
     └── src/main/
         ├── AndroidManifest.xml # MainActivity + Slot1..5Activity (process :slotN)
         ├── java/com/musehub/android/
@@ -239,9 +247,10 @@ musehub-android/
 
 - Semua file XML (manifest, layout, values, drawable, mipmap) ter-parse
   sebagai XML well-formed.
-- Nama paket konsisten: `namespace`/`applicationId` di `app/build.gradle.kts`,
-  `package` di semua file Kotlin, dan referensi kelas di manifest semuanya
-  `com.musehub.android`.
+- Nama paket konsisten: `namespace` di `app/build.gradle.kts`, `package`
+  di semua file Kotlin, dan referensi kelas di manifest semuanya
+  `com.musehub.android`. `applicationId` v1.2 adalah
+  `com.musehub.studio` — beda dari v1.1, supaya ter-install berdampingan.
 - Semua kelas Activity yang dirujuk manifest ada di sumber Kotlin
   (MainActivity, Slot1–Slot5Activity), dan nomor proses `:slotN` di manifest
   cocok dengan `slotIndex` di kelasnya.
