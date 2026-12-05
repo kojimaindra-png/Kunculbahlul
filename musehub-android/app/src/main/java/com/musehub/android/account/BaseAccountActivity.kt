@@ -286,6 +286,20 @@ abstract class BaseAccountActivity : AppCompatActivity() {
                 note = e.message ?: "error tidak diketahui"
             }
             runOnUiThread {
+                if (ok) {
+                    // v1.2 — ingatan media (pola memory.py MusangAPI):
+                    // file hasil terakhir slot ini dicatat, supaya pikiran
+                    // yang dibagikan dari akun ini bisa membawa file ini
+                    // sebagai referensi untuk akun lain.
+                    try {
+                        RoomStore(this).recordLastResult(
+                            slotIndex, fileName, target.absolutePath,
+                            kindForFile(fileName, mimetype)
+                        )
+                    } catch (e: Exception) {
+                        // Gagal mencatat bukan gagal unduh — lanjut saja.
+                    }
+                }
                 Toast.makeText(
                     this,
                     if (ok) "Tersimpan: ${target.absolutePath}"
@@ -294,6 +308,19 @@ abstract class BaseAccountActivity : AppCompatActivity() {
                 ).show()
             }
         }.start()
+    }
+
+    /** Jenis hasil dari nama file / MIME: "gambar", "video", atau "file". */
+    private fun kindForFile(fileName: String, mimetype: String?): String {
+        val mime = (mimetype ?: "").lowercase()
+        val lower = fileName.lowercase()
+        return when {
+            mime.startsWith("image/") || lower.endsWith(".png") || lower.endsWith(".jpg") ||
+                lower.endsWith(".jpeg") || lower.endsWith(".webp") || lower.endsWith(".gif") -> "gambar"
+            mime.startsWith("video/") || lower.endsWith(".mp4") || lower.endsWith(".webm") ||
+                lower.endsWith(".mov") -> "video"
+            else -> "file"
+        }
     }
 
     // ------------------------------------------------------------------
@@ -558,44 +585,161 @@ abstract class BaseAccountActivity : AppCompatActivity() {
             return
         }
         val previews = thoughts.map { thought ->
-            "${thought.author}: ${thought.text.take(60).replace("\n", " ")}"
+            val ref = if (thought.hasReference()) " 📎 ${thought.referenceFileName}" else ""
+            val sent = if (thought.wasSentTo(slotIndex)) " ✓ sudah dikirim ke Muse akun ini" else ""
+            "${thought.author}: ${thought.text.take(60).replace("\n", " ")}$ref$sent"
         }.toTypedArray()
         AlertDialog.Builder(this)
             .setTitle("Pikiran Bersama (${thoughts.size})")
             .setItems(previews) { _, which ->
-                val thought = thoughts[which]
-                AlertDialog.Builder(this)
-                    .setTitle("Dari ${thought.author}")
-                    .setMessage(thought.text)
-                    .setPositiveButton("OK", null)
-                    .show()
+                showThoughtDetailDialog(thoughts[which])
             }
             .setNegativeButton("Tutup", null)
             .show()
     }
 
-    /** Bagikan pikiran / ide / hasil dari akun ini ke semua akun lain. */
+    /** Detail satu pikiran — v1.2: ada tombol "Kirim pikiran ini ke Muse".
+     *  Pikiran dikirim ke Muse AKUN INI (yang layarnya sedang terbuka),
+     *  lengkap dengan catatan kontinuitas dan, bila ada, referensi hasil
+     *  terakhir akun asal (pola memory.py MusangAPI). */
+    private fun showThoughtDetailDialog(thought: com.musehub.android.data.SharedThought) {
+        val message = buildString {
+            append(thought.text)
+            if (thought.hasReference()) {
+                append("\n\nReferensi (hasil terakhir dari ${thought.author}):\n")
+                append("${thought.referenceFileName} (${thought.referenceKind})\n")
+                append("Tersimpan di: ${thought.referencePath}")
+            } else {
+                append("\n\n(Tidak ada file referensi — akun asal belum mengunduh hasil apa pun, atau pikiran ini dibuat dari Ruang Bersama.)")
+            }
+            if (thought.wasSentTo(slotIndex)) {
+                append("\n\nPikiran ini sudah pernah dikirim ke Muse akun ini.")
+            }
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Dari ${thought.author}")
+            .setMessage(message)
+            .setNegativeButton("Tutup", null)
+            .setPositiveButton("Kirim pikiran ini ke Muse") { _, _ ->
+                sendThoughtToMuse(thought)
+            }
+            .show()
+    }
+
+    /** Prompt lanjutan untuk pikiran ini: teks pikiran + catatan
+     *  kontinuitas ala MusangAPI (jaga tokoh/gaya/isi hasil sebelumnya),
+     *  plus petunjuk file referensi bila ada. */
+    private fun buildThoughtPrompt(thought: com.musehub.android.data.SharedThought): String {
+        return buildString {
+            append("[Lanjutan dari ${thought.author}]\n")
+            append(thought.text)
+            append("\n\n[Catatan kontinuitas — lanjutkan pekerjaan sebelumnya dari ${thought.author}. Jaga tokoh, gaya, dan isi yang sama dengan hasil terakhirnya, jangan mulai dari nol.]")
+            if (thought.hasReference()) {
+                append("\nReferensi: ${thought.referenceFileName} (${thought.referenceKind}) — file hasil terakhir ${thought.author}, tersimpan di folder Download aplikasi.")
+            }
+        }
+    }
+
+    /** Kirim pikiran ke Muse akun ini.
+     *  - Tanpa referensi: prompt dikirim langsung seperti tugas biasa.
+     *  - Dengan referensi: prompt hanya DIISI ke composer (tidak langsung
+     *    dikirim), supaya pengguna bisa melampirkan dulu file referensi
+     *    lewat tombol + / lampirkan di composer Muse, lalu menekan kirim
+     *    sendiri. File TIDAK bisa dilampirkan otomatis oleh WebView —
+     *    itu batasan yang dinyatakan jujur di sini, bukan kegagalan diam-diam.
+     */
+    private fun sendThoughtToMuse(thought: com.musehub.android.data.SharedThought) {
+        val store = RoomStore(this)
+        val prompt = buildThoughtPrompt(thought)
+        if (thought.hasReference()) {
+            statusText.text = "Mengisi pikiran ke composer — lampirkan dulu file referensinya…"
+            PromptSender.fillPrompt(webView, prompt) { result ->
+                when (result) {
+                    is PromptSender.Result.Filled -> {
+                        store.markThoughtSent(thought.id, slotIndex)
+                        val msg = "Pikiran terisi di composer. Lampirkan file \"${thought.referenceFileName}\" lewat tombol + / lampirkan di composer Muse, lalu tekan kirim."
+                        statusText.text = msg
+                        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                    }
+                    is PromptSender.Result.Failed -> {
+                        statusText.text = "Pikiran GAGAL dikirim: ${result.message}"
+                        AlertDialog.Builder(this)
+                            .setTitle("Pikiran tidak terkirim")
+                            .setMessage(result.message)
+                            .setPositiveButton("OK", null)
+                            .show()
+                    }
+                }
+            }
+        } else {
+            statusText.text = "Mengirim pikiran ke Muse…"
+            PromptSender.sendPrompt(webView, prompt) { result ->
+                when (result) {
+                    is PromptSender.Result.Filled -> {
+                        store.markThoughtSent(thought.id, slotIndex)
+                        val msg = if (result.sendClicked) "Pikiran terkirim ke Muse $accountName."
+                        else "Pikiran terisi di composer, tetapi tombol kirim tidak ditemukan — tekan kirim di halaman bila perlu."
+                        statusText.text = msg
+                        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                    }
+                    is PromptSender.Result.Failed -> {
+                        statusText.text = "Pikiran GAGAL dikirim: ${result.message}"
+                        AlertDialog.Builder(this)
+                            .setTitle("Pikiran tidak terkirim")
+                            .setMessage(result.message)
+                            .setPositiveButton("OK", null)
+                            .show()
+                    }
+                }
+            }
+        }
+    }
+
+    /** Bagikan pikiran / ide / hasil dari akun ini ke semua akun lain.
+     *  v1.2: hasil terakhir akun ini (gambar/video yang terakhir diunduh)
+     *  ikut tercatat sebagai referensi di pikiran itu — pola memory.py
+     *  MusangAPI — supaya akun lain bisa melanjutkan dari hasil itu. */
     private fun showAddThoughtDialog() {
         val context = this
+        val store = RoomStore(context)
+        val lastResult = store.lastResultForSlot(slotIndex)
+        val layout = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(40, 24, 40, 8)
+        }
         val input = EditText(context).apply {
             hint = "Tulis pikiran / ide / hasil untuk akun lain…"
             minLines = 4
             gravity = Gravity.TOP
-            setPadding(40, 24, 40, 8)
         }
+        layout.addView(input)
+        val refNote = TextView(context).apply {
+            text = if (lastResult != null) {
+                "Referensi yang akan ikut: ${lastResult.fileName} (${lastResult.kind}) — hasil terakhir akun ini."
+            } else {
+                "Belum ada hasil unduhan dari akun ini, jadi pikiran dibagikan sebagai teks saja."
+            }
+            textSize = 12f
+            setPadding(0, 12, 0, 0)
+        }
+        layout.addView(refNote)
         AlertDialog.Builder(context)
             .setTitle("Bagikan Pikiran — $accountName")
-            .setView(input)
+            .setView(layout)
             .setNegativeButton("Batal", null)
             .setPositiveButton("Bagikan") { _, _ ->
                 val text = input.text.toString().trim()
                 if (text.isBlank()) {
                     Toast.makeText(context, "Pikiran kosong, tidak dibagikan.", Toast.LENGTH_SHORT).show()
                 } else {
-                    RoomStore(context).addThought(text, accountName, slotIndex)
+                    // Baca ulang hasil terakhir saat tombol ditekan, supaya
+                    // yang terlampir adalah yang benar-benar terbaru.
+                    val ref = RoomStore(context).lastResultForSlot(slotIndex)
+                    RoomStore(context).addThought(text, accountName, slotIndex, ref)
                     Toast.makeText(
                         context,
-                        "Pikiran dibagikan ke Ruang Bersama — akun lain bisa membacanya.",
+                        if (ref != null) "Pikiran dibagikan ke Ruang Bersama, dengan referensi ${ref.fileName}."
+                        else "Pikiran dibagikan ke Ruang Bersama — akun lain bisa membacanya.",
                         Toast.LENGTH_LONG
                     ).show()
                 }
