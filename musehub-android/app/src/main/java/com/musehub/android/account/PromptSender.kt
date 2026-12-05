@@ -28,10 +28,29 @@ object PromptSender {
     }
 
     fun sendPrompt(webView: WebView, prompt: String, onResult: (Result) -> Unit) {
+        fillOrSend(webView, prompt, autoSend = true, onResult)
+    }
+
+    /** Isi composer dengan prompt TANPA mengklik tombol kirim.
+     *  Dipakai v1.2 saat pikiran membawa referensi file: pengguna perlu
+     *  melampirkan dulu file referensi itu lewat tombol + / lampirkan di
+     *  composer Muse, baru menekan kirim sendiri. Hasilnya tetap
+     *  [Result.Filled] bila composer ditemukan (sendClicked selalu false). */
+    fun fillPrompt(webView: WebView, prompt: String, onResult: (Result) -> Unit) {
+        fillOrSend(webView, prompt, autoSend = false, onResult)
+    }
+
+    private fun fillOrSend(
+        webView: WebView,
+        prompt: String,
+        autoSend: Boolean,
+        onResult: (Result) -> Unit
+    ) {
         val quoted = JSONObject.quote(prompt)
         val js = """
             (function () {
               var text = $quoted;
+              var autoSend = $autoSend;
               function visible(el) {
                 if (!el) return false;
                 var r = el.getBoundingClientRect();
@@ -71,15 +90,17 @@ object PromptSender {
                 el.dispatchEvent(new Event('change', { bubbles: true }));
               }
               var clicked = false;
-              var buttons = document.querySelectorAll('button, [role="button"]');
-              for (var j = 0; j < buttons.length; j++) {
-                var b = buttons[j];
-                var label = ((b.getAttribute('aria-label') || '') + ' ' + (b.textContent || '')).toLowerCase();
-                if (visible(b) && !b.disabled &&
-                    (label.indexOf('send') >= 0 || label.indexOf('kirim') >= 0)) {
-                  b.click();
-                  clicked = true;
-                  break;
+              if (autoSend) {
+                var buttons = document.querySelectorAll('button, [role="button"]');
+                for (var j = 0; j < buttons.length; j++) {
+                  var b = buttons[j];
+                  var label = ((b.getAttribute('aria-label') || '') + ' ' + (b.textContent || '')).toLowerCase();
+                  if (visible(b) && !b.disabled &&
+                      (label.indexOf('send') >= 0 || label.indexOf('kirim') >= 0)) {
+                    b.click();
+                    clicked = true;
+                    break;
+                  }
                 }
               }
               return JSON.stringify({ found: true, sendClicked: clicked });
