@@ -1,6 +1,7 @@
 package com.musehub.android
 
 import android.app.AlertDialog
+import android.content.Intent
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -48,6 +49,9 @@ class MainActivity : AppCompatActivity() {
             true
         }
         findViewById<Button>(R.id.addAccountButton).setOnClickListener { showAddDialog() }
+        findViewById<Button>(R.id.roomButton).setOnClickListener {
+            startActivity(Intent(this, RoomActivity::class.java))
+        }
     }
 
     override fun onResume() {
