@@ -1,12 +1,51 @@
-# MuseHub Android — MVP v1 (Multi-Login)
+# MuseHub Android — v1.1.0-room (Multi-Login + Ruang Bersama)
 
 Versi Android dari **MuseHub MVP** desktop (Electron, di `../musehub-mvp/`).
 Fokus versi Android pertama ini **hanya inti multi-login**: mengelola sampai
 5 akun Muse milik sendiri, masing-masing dengan sesi login yang benar-benar
 terpisah, plus kirim prompt dan Batch Queue sederhana per akun.
 
+**v1.1 — Ruang Bersama (baru):** beberapa akun Muse kini saling terhubung
+dan berbagi tugas & pikiran, tanpa menyatukan login mereka. Lihat
+"Ruang Bersama" di bawah.
+
 **Tidak ada fitur pembuatan akun massal** — sama seperti versi desktop,
 aplikasi ini hanya mengelola akun yang memang milik pengguna sendiri.
+
+## Ruang Bersama — akun saling berbagi tugas & pikiran
+
+Cara pakai:
+
+1. Di layar utama, ketuk **"Ruang Bersama — Tugas & Pikiran Antar Akun"**.
+2. **+ Tugas Baru** — tulis satu prompt/tugas, pilih akun mana yang
+   ditugasi (bisa satu, beberapa, atau semua). Tugas tersimpan dan
+   terlihat oleh semua akun.
+3. Buka layar salah satu akun yang ditugasi → status bawah layar akan
+   menulis "Ada N tugas menunggu di Ruang Bersama". Ketuk **Tugas Saya**,
+   pilih tugasnya, lalu **Jalankan di akun ini** — prompt dikirim lewat
+   WebView akun itu, dan tugas ditandai selesai *untuk akun itu saja*.
+   Akun lain tetap melihat tugasnya sebagai menunggu sampai mereka
+   menjalankannya juga. Tombol **Tandai selesai** ada bila tugasnya
+   ternyata sudah dikerjakan di luar aplikasi.
+4. **Pikiran Bersama** — baca pikiran/ide/hasil yang dibagikan akun lain,
+   supaya tidak mengulang dari nol. **+ Pikiran** (di layar akun) atau
+   **+ Pikiran Baru** (di Ruang Bersama) untuk membagikan satu.
+
+Cara kerja teknis: tugas & pikiran disimpan di satu file JSON lokal
+(`filesDir/room.json`, kelas `RoomStore`) yang dibaca ulang dari disk
+setiap kali dipakai — bukan SharedPreferences yang di-cache per proses.
+Itu yang membuatnya terlihat lintas proses `:slot1`–`:slot5`. Yang
+dibagikan hanya teks tugas/pikiran, pembuat, slot yang ditugasi, dan
+status per slot. **Sesi login tetap terpisah total seperti v1.**
+
+Batasan jujur v1.1:
+
+- Berbagi ini **lokal di HP ini saja**, bukan server/cloud — akun di HP
+  lain tidak melihatnya.
+- Tugas **tidak jalan sendiri** di akun yang layarnya tertutup. Akun itu
+  harus dibuka, lalu tugas dijalankan manual dari "Tugas Saya".
+- Tidak ada chat real-time antar akun; yang dibagikan adalah tugas dan
+  pikiran (teks), bukan percakapan dua arah yang live.
 
 ## Cara kerja multi-login (kenapa sesi tidak saling menimpa)
 
@@ -81,6 +120,9 @@ Android SDK 34 dan JDK 17 (sudah termasuk di Android Studio).
 - Batch Queue sederhana per akun dengan jeda yang bisa diatur dan status
   per item.
 - 4 template prompt bawaan yang bisa dipilih dari dialog prompt.
+- **Ruang Bersama (v1.1):** tugas bersama yang ditugaskan ke satu /
+  beberapa / semua akun + pikiran bersama yang bisa dibaca semua akun
+  (`RoomStore`, file `room.json` lintas proses; lihat di atas).
 
 ## Keterbatasan jujur (v1)
 
@@ -94,8 +136,9 @@ Android SDK 34 dan JDK 17 (sudah termasuk di Android Studio).
   Harvester penuh juga tidak** (yang ada hanya unduhan biasa dari halaman
   ke folder aplikasi, tanpa Vault dan tanpa dedup SHA-256 seperti desktop).
   Keduanya langkah berikutnya bila inti multi-login terbukti jalan.
-- Group Room (broadcast/relay antar akun) versi desktop **belum** dibawa ke
-  Android v1.
+- Group Room (broadcast/relay antar akun) versi desktop kini dibawa ke
+  Android v1.1 sebagai **Ruang Bersama** — versi lokal & manual (tugas
+  dijalankan dari layar akun masing-masing, bukan relay otomatis).
 - Pengiriman prompt bergantung pada tampilan composer chat Muse. Bila
   composer tidak ditemukan, pengiriman **dilaporkan gagal dengan pesan
   jelas** — tidak diklaim berhasil. Bila teks terisi tetapi tombol kirim
