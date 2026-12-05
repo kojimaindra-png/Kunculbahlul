@@ -29,6 +29,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.musehub.android.R
 import com.musehub.android.data.AccountStore
+import com.musehub.android.data.RoomStore
+import com.musehub.android.data.SharedTask
 import com.musehub.android.data.Templates
 import java.io.File
 import java.io.FileOutputStream
@@ -128,6 +130,16 @@ abstract class BaseAccountActivity : AppCompatActivity() {
         buttonRow.addView(barButton(getString(R.string.reload)) { webView.reload() })
         root.addView(buttonRow)
 
+        // Ruang Bersama: tugas dari akun lain + pikiran yang dibagikan.
+        val roomRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(16, 0, 16, 8)
+        }
+        roomRow.addView(barButton("Tugas Saya") { showMyTasksDialog() })
+        roomRow.addView(barButton("Pikiran Bersama") { showSharedThoughtsDialog() })
+        roomRow.addView(barButton("+ Pikiran") { showAddThoughtDialog() })
+        root.addView(roomRow)
+
         webView = WebView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
@@ -162,7 +174,14 @@ abstract class BaseAccountActivity : AppCompatActivity() {
         webView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
-                statusText.text = "Terbuka: ${url ?: ""}"
+                val pending = try {
+                    RoomStore(this@BaseAccountActivity).pendingTasksForSlot(slotIndex).size
+                } catch (e: Exception) {
+                    0
+                }
+                statusText.text = "Terbuka: ${url ?: ""}" +
+                    if (pending > 0) " • Ada $pending tugas menunggu di Ruang Bersama — ketuk \"Tugas Saya\"."
+                    else ""
             }
         }
         webView.webChromeClient = object : WebChromeClient() {
@@ -456,6 +475,132 @@ abstract class BaseAccountActivity : AppCompatActivity() {
         }.joinToString("\n")
         batchStatusView?.text = text
         statusText.text = "Batch: " + text.replace("\n", " • ")
+    }
+
+    // ------------------------------------------------------------------
+    // Ruang Bersama — tugas & pikiran antar akun
+    // ------------------------------------------------------------------
+    /** Daftar tugas yang masih menunggu akun ini. Ketuk satu untuk menjalankannya. */
+    private fun showMyTasksDialog() {
+        val store = RoomStore(this)
+        val tasks = store.pendingTasksForSlot(slotIndex)
+        if (tasks.isEmpty()) {
+            Toast.makeText(
+                this,
+                "Tidak ada tugas menunggu untuk $accountName. " +
+                    "Buat tugas baru dari layar utama > Ruang Bersama.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        val previews = tasks.map { task ->
+            val preview = task.prompt.take(60).replace("\n", " ")
+            "Dari ${task.createdBy}: $preview"
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Tugas Saya — $accountName (${tasks.size} menunggu)")
+            .setItems(previews) { _, which ->
+                showTaskDetailDialog(tasks[which])
+            }
+            .setNegativeButton("Tutup", null)
+            .show()
+    }
+
+    private fun showTaskDetailDialog(task: SharedTask) {
+        val store = RoomStore(this)
+        AlertDialog.Builder(this)
+            .setTitle("Tugas dari ${task.createdBy}")
+            .setMessage(task.prompt)
+            .setNegativeButton("Batal", null)
+            .setNeutralButton("Tandai selesai") { _, _ ->
+                store.markTaskSlot(task.id, slotIndex, done = true)
+                statusText.text = "Tugas ditandai selesai untuk $accountName."
+                Toast.makeText(this, "Tugas ditandai selesai.", Toast.LENGTH_SHORT).show()
+            }
+            .setPositiveButton("Jalankan di akun ini") { _, _ ->
+                statusText.text = "Menjalankan tugas bersama…"
+                PromptSender.sendPrompt(webView, task.prompt) { result ->
+                    when (result) {
+                        is PromptSender.Result.Filled -> {
+                            store.markTaskSlot(task.id, slotIndex, done = true)
+                            val msg = if (result.sendClicked) {
+                                "Tugas bersama terkirim & ditandai selesai untuk $accountName."
+                            } else {
+                                "Tugas terisi di composer (tombol kirim tidak ditemukan) & ditandai selesai."
+                            }
+                            statusText.text = msg
+                            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                        }
+                        is PromptSender.Result.Failed -> {
+                            store.markTaskSlot(task.id, slotIndex, done = false)
+                            statusText.text = "Tugas GAGAL: ${result.message}"
+                            AlertDialog.Builder(this)
+                                .setTitle("Tugas tidak terkirim")
+                                .setMessage(result.message)
+                                .setPositiveButton("OK", null)
+                                .show()
+                        }
+                    }
+                }
+            }
+            .show()
+    }
+
+    /** Semua pikiran yang dibagikan — dibaca supaya akun ini tidak mengulang dari nol. */
+    private fun showSharedThoughtsDialog() {
+        val thoughts = RoomStore(this).load().thoughts
+        if (thoughts.isEmpty()) {
+            Toast.makeText(
+                this,
+                "Belum ada pikiran dibagikan. Ketuk \"+ Pikiran\" untuk membagikan satu.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        val previews = thoughts.map { thought ->
+            "${thought.author}: ${thought.text.take(60).replace("\n", " ")}"
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Pikiran Bersama (${thoughts.size})")
+            .setItems(previews) { _, which ->
+                val thought = thoughts[which]
+                AlertDialog.Builder(this)
+                    .setTitle("Dari ${thought.author}")
+                    .setMessage(thought.text)
+                    .setPositiveButton("OK", null)
+                    .show()
+            }
+            .setNegativeButton("Tutup", null)
+            .show()
+    }
+
+    /** Bagikan pikiran / ide / hasil dari akun ini ke semua akun lain. */
+    private fun showAddThoughtDialog() {
+        val context = this
+        val input = EditText(context).apply {
+            hint = "Tulis pikiran / ide / hasil untuk akun lain…"
+            minLines = 4
+            gravity = Gravity.TOP
+            setPadding(40, 24, 40, 8)
+        }
+        AlertDialog.Builder(context)
+            .setTitle("Bagikan Pikiran — $accountName")
+            .setView(input)
+            .setNegativeButton("Batal", null)
+            .setPositiveButton("Bagikan") { _, _ ->
+                val text = input.text.toString().trim()
+                if (text.isBlank()) {
+                    Toast.makeText(context, "Pikiran kosong, tidak dibagikan.", Toast.LENGTH_SHORT).show()
+                } else {
+                    RoomStore(context).addThought(text, accountName, slotIndex)
+                    Toast.makeText(
+                        context,
+                        "Pikiran dibagikan ke Ruang Bersama — akun lain bisa membacanya.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+            .show()
     }
 
     companion object {
