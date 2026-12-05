@@ -30,13 +30,17 @@ import java.util.Locale
  *   bisa dibaca akun lain, supaya akun berikutnya tidak mengulang dari nol.
  *
  * Layar ini tidak mengirim prompt sendiri — pengiriman tetap terjadi di
- * layar akun, di sesi login akun itu.
+ * layar akun, di sesi login akun itu. Sama untuk pikiran v1.2: tombol
+ * "Kirim pikiran ini ke Muse" ada di dialog Pikiran Bersama di layar
+ * akun, bukan di layar ini. Pikiran yang dibuat dari layar ini tidak
+ * membawa referensi file (referensi hanya menempel saat pikiran
+ * dibagikan dari layar akun yang punya hasil unduhan terakhir).
  */
 class RoomActivity : AppCompatActivity() {
 
     private lateinit var roomStore: RoomStore
     private lateinit var accountStore: AccountStore
-    private lateinit var tasksContainer: LinearLayout
+    private lateinit var boardRow: LinearLayout
     private lateinit var thoughtsContainer: LinearLayout
     private lateinit var summaryText: TextView
 
@@ -60,8 +64,8 @@ class RoomActivity : AppCompatActivity() {
         root.addView(title)
 
         val subtitle = TextView(this).apply {
-            text = "Tugas & pikiran yang dibagikan ke semua akun Muse kamu. " +
-                "Sesi login tiap akun tetap terpisah."
+            text = "Papan studio animasi: tugas mengalir Naskah → Storyboard → " +
+                "Animasi → Suara → Edit → Selesai. Sesi login tiap akun tetap terpisah."
             textSize = 13f
             setPadding(24, 0, 24, 8)
         }
@@ -96,14 +100,21 @@ class RoomActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(24, 8, 24, 24)
         }
+        // Papan Kanban studio animasi: 6 kolom tahap, digeser horizontal.
         val tasksTitle = TextView(this).apply {
-            text = "TUGAS BERSAMA"
+            text = "PAPAN STUDIO — TUGAS PER TAHAP (geser ke samping)"
             textSize = 15f
             setPadding(0, 8, 0, 8)
         }
         content.addView(tasksTitle)
-        tasksContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        content.addView(tasksContainer)
+        val boardScroll = android.widget.HorizontalScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+        boardRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        boardScroll.addView(boardRow)
+        content.addView(boardScroll)
 
         val thoughtsTitle = TextView(this).apply {
             text = "PIKIRAN BERSAMA"
@@ -135,12 +146,32 @@ class RoomActivity : AppCompatActivity() {
         summaryText.text = "${data.tasks.size} tugas • $pendingTotal penugasan masih menunggu • " +
             "${data.thoughts.size} pikiran dibagikan"
 
-        tasksContainer.removeAllViews()
-        if (data.tasks.isEmpty()) {
-            tasksContainer.addView(emptyNote("Belum ada tugas. Ketuk \"+ Tugas Baru\"."))
-        }
-        for (task in data.tasks) {
-            tasksContainer.addView(taskView(task, nameBySlot))
+        // Papan Kanban: satu kolom per tahap produksi studio animasi.
+        boardRow.removeAllViews()
+        val density = resources.displayMetrics.density
+        val columnWidth = (248 * density).toInt()
+        for (stage in RoomStore.STAGE_NAMES.indices) {
+            val colTasks = data.tasks.filter { it.stage == stage }
+            val column = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    columnWidth, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, 0, (12 * density).toInt(), 0) }
+                setPadding(0, 0, 0, 8)
+            }
+            val header = TextView(this).apply {
+                text = "${RoomStore.STAGE_NAMES[stage]} (${colTasks.size})"
+                textSize = 14f
+                setPadding(4, 8, 4, 8)
+            }
+            column.addView(header)
+            if (colTasks.isEmpty()) {
+                column.addView(emptyNote("— kosong —"))
+            }
+            for (task in colTasks) {
+                column.addView(taskCard(task, nameBySlot))
+            }
+            boardRow.addView(column)
         }
 
         thoughtsContainer.removeAllViews()
@@ -158,10 +189,19 @@ class RoomActivity : AppCompatActivity() {
         setPadding(0, 4, 0, 12)
     }
 
-    private fun taskView(task: SharedTask, nameBySlot: Map<Int, String>): LinearLayout {
+    /** Satu kartu tugas di kolom papan Kanban. Ketuk kartu untuk
+     *  memindahkan tahap, melihat detail, atau menghapus. */
+    private fun taskCard(task: SharedTask, nameBySlot: Map<Int, String>): LinearLayout {
+        val density = resources.displayMetrics.density
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, 8, 0, 16)
+            setPadding((12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt())
+            setBackgroundColor(0xFF2A2F3A.toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 0, 0, (10 * density).toInt()) }
+            isClickable = true
+            setOnClickListener { showTaskCardDialog(task, nameBySlot) }
         }
         val promptView = TextView(this).apply {
             text = task.prompt
@@ -172,32 +212,60 @@ class RoomActivity : AppCompatActivity() {
             nameBySlot[slot] ?: "Akun slot $slot"
         }
         val meta = TextView(this).apply {
-            text = "Dari: ${task.createdBy} • ${formatTime(task.createdAt)}\n" +
-                "Untuk: ${assignedNames.joinToString(", ")}\n" +
-                "Selesai: ${task.doneCount()}/${task.assignedSlots.size} akun" +
-                task.assignedSlots.joinToString("") { slot ->
-                    "\n  • ${nameBySlot[slot] ?: "slot $slot"}: ${task.statusFor(slot)}"
-                }
+            text = "Untuk: ${assignedNames.joinToString(", ")}\n" +
+                "Selesai: ${task.doneCount()}/${task.assignedSlots.size} akun • " +
+                "Dari: ${task.createdBy} • ${formatTime(task.createdAt)}"
             textSize = 12f
-            setPadding(0, 4, 0, 8)
+            setPadding(0, 4, 0, 0)
         }
         layout.addView(meta)
-        val deleteButton = Button(this).apply {
-            text = "Hapus tugas ini"
-            setOnClickListener {
-                AlertDialog.Builder(this@RoomActivity)
-                    .setTitle("Hapus tugas?")
-                    .setMessage("Tugas ini hilang dari Ruang Bersama untuk semua akun.")
-                    .setNegativeButton("Batal", null)
-                    .setPositiveButton("Hapus") { _, _ ->
-                        roomStore.deleteTask(task.id)
+        return layout
+    }
+
+    private fun showTaskCardDialog(task: SharedTask, nameBySlot: Map<Int, String>) {
+        val assignedNames = task.assignedSlots.map { slot ->
+            nameBySlot[slot] ?: "Akun slot $slot"
+        }
+        val actions = ArrayList<String>()
+        if (task.stage < RoomStore.STAGE_NAMES.lastIndex) {
+            actions.add("Pindah ke tahap: ${RoomStore.STAGE_NAMES[task.stage + 1]}")
+        }
+        actions.add("Pindah ke tahap lain…")
+        actions.add("Hapus tugas ini")
+        AlertDialog.Builder(this)
+            .setTitle("Tugas — ${RoomStore.stageName(task.stage)}")
+            .setMessage("${task.prompt}\n\nUntuk: ${assignedNames.joinToString(", ")}")
+            .setItems(actions.toTypedArray()) { _, which ->
+                when (actions[which]) {
+                    "Hapus tugas ini" -> {
+                        AlertDialog.Builder(this)
+                            .setTitle("Hapus tugas?")
+                            .setMessage("Tugas ini hilang dari Ruang Bersama untuk semua akun.")
+                            .setNegativeButton("Batal", null)
+                            .setPositiveButton("Hapus") { _, _ ->
+                                roomStore.deleteTask(task.id)
+                                refresh()
+                            }
+                            .show()
+                    }
+                    "Pindah ke tahap lain…" -> {
+                        AlertDialog.Builder(this)
+                            .setTitle("Pindah ke tahap")
+                            .setItems(RoomStore.STAGE_NAMES.toTypedArray()) { _, stage ->
+                                roomStore.moveTaskStage(task.id, stage)
+                                refresh()
+                            }
+                            .setNegativeButton("Batal", null)
+                            .show()
+                    }
+                    else -> {
+                        roomStore.moveTaskStage(task.id, task.stage + 1)
                         refresh()
                     }
-                    .show()
+                }
             }
-        }
-        layout.addView(deleteButton)
-        return layout
+            .setNegativeButton("Tutup", null)
+            .show()
     }
 
     private fun thoughtView(thought: SharedThought): LinearLayout {
@@ -210,12 +278,30 @@ class RoomActivity : AppCompatActivity() {
             textSize = 14f
         }
         layout.addView(textView)
+        val metaText = buildString {
+            append("${thought.author} • ${formatTime(thought.createdAt)}")
+            if (thought.hasReference()) {
+                append("\nReferensi: ${thought.referenceFileName} (${thought.referenceKind}) — hasil terakhir ${thought.author}")
+            }
+            if (thought.sentSlots.isNotEmpty()) {
+                append("\nSudah dikirim ke Muse slot: ${thought.sentSlots.joinToString(", ")}")
+            }
+        }
         val meta = TextView(this).apply {
-            text = "${thought.author} • ${formatTime(thought.createdAt)}"
+            text = metaText
             textSize = 12f
             setPadding(0, 4, 0, 8)
         }
         layout.addView(meta)
+        // Layar ini tidak punya WebView, jadi pikiran tidak bisa dikirim
+        // ke Muse dari sini — pengiriman dilakukan dari layar akun
+        // (Pikiran Bersama > pilih pikiran > "Kirim pikiran ini ke Muse").
+        val sendHint = TextView(this).apply {
+            text = "Untuk mengirim pikiran ini ke Muse: buka layar akun, ketuk \"Pikiran Bersama\", pilih pikiran ini, lalu \"Kirim pikiran ini ke Muse\"."
+            textSize = 12f
+            setPadding(0, 0, 0, 8)
+        }
+        layout.addView(sendHint)
         val deleteButton = Button(this).apply {
             text = "Hapus pikiran ini"
             setOnClickListener {
@@ -247,6 +333,17 @@ class RoomActivity : AppCompatActivity() {
             gravity = Gravity.TOP
         }
         layout.addView(input)
+        val stageLabel = TextView(this).apply {
+            text = "Mulai dari tahap produksi:"
+            textSize = 13f
+            setPadding(0, 16, 0, 4)
+        }
+        layout.addView(stageLabel)
+        val stageSpinner = android.widget.Spinner(this)
+        stageSpinner.adapter = android.widget.ArrayAdapter(
+            this, android.R.layout.simple_spinner_dropdown_item, RoomStore.STAGE_NAMES
+        )
+        layout.addView(stageSpinner)
         val assignLabel = TextView(this).apply {
             text = "Untuk akun mana? (centang)"
             textSize = 13f
@@ -278,10 +375,10 @@ class RoomActivity : AppCompatActivity() {
                     Toast.makeText(this, "Pilih minimal satu akun.", Toast.LENGTH_SHORT).show()
                     return@setPositiveButton
                 }
-                roomStore.addTask(prompt, "Ruang Bersama", slots)
+                roomStore.addTask(prompt, "Ruang Bersama", slots, stageSpinner.selectedItemPosition)
                 Toast.makeText(
                     this,
-                    "Tugas dibagikan ke ${slots.size} akun. Buka layar akun itu lalu ketuk \"Tugas Saya\".",
+                    "Tugas dibagikan ke ${slots.size} akun di tahap ${RoomStore.stageName(stageSpinner.selectedItemPosition)}. Buka layar akun itu lalu ketuk \"Tugas Saya\".",
                     Toast.LENGTH_LONG
                 ).show()
                 refresh()
