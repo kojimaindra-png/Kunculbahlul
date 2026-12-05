@@ -25,6 +25,16 @@ import java.util.UUID
  * Batasan jujur: berbagi ini lokal di HP ini saja, bukan server/cloud.
  * Tugas tidak jalan sendiri di akun yang layarnya tertutup — akun itu
  * harus dibuka, lalu ketuk "Tugas Saya" > "Jalankan di akun ini".
+ *
+ * v1.2 — ingatan media (pola memory.py MusangAPI): tiap slot mengingat
+ * file hasil TERAKHIR yang diunduhnya (gambar/video). Saat pikiran
+ * dibagikan dari layar akun, hasil terakhir itu ikut tercatat sebagai
+ * referensi di pikiran tersebut, supaya akun lain yang menerima pikiran
+ * bisa melanjutkan dari hasil itu, bukan dari teks saja. Referensi ini
+ * berupa nama + path file lokal; file-nya TIDAK dilampirkan otomatis
+ * ke chat Muse — WebView tidak bisa melampirkan file ke composer Muse
+ * secara programatik, jadi pengguna melampirkannya manual lewat tombol
+ * + / lampirkan di composer (lihat BaseAccountActivity).
  */
 data class SharedTask(
     val id: String,
@@ -33,7 +43,11 @@ data class SharedTask(
     val createdAt: Long,
     val assignedSlots: List<Int>,
     val doneSlots: List<Int>,
-    val failedSlots: List<Int>
+    val failedSlots: List<Int>,
+    /** Tahap produksi studio animasi (0..5). 0 = Naskah, 1 = Storyboard,
+     *  2 = Animasi, 3 = Suara, 4 = Edit, 5 = Selesai. Tugas lama (v1.1)
+     *  yang belum punya tahap dibaca sebagai 0 (Naskah). */
+    val stage: Int = 0
 ) {
     /** Status tugas ini untuk satu slot tertentu. */
     fun statusFor(slot: Int): String = when {
@@ -51,12 +65,39 @@ data class SharedThought(
     val text: String,
     val author: String,
     val authorSlot: Int,
+    val createdAt: Long,
+    /** Referensi hasil terakhir akun asal (pola memory.py MusangAPI).
+     *  Kosong bila pikiran dibuat dari Ruang Bersama atau akun asal belum
+     *  pernah mengunduh hasil apa pun. Ini NAMA + PATH file lokal saja —
+     *  file-nya TIDAK dikirim otomatis ke Muse (lihat BaseAccountActivity). */
+    val referenceFileName: String = "",
+    val referencePath: String = "",
+    val referenceKind: String = "",
+    val referenceSlot: Int = 0,
+    /** Slot-slot yang sudah mengirim pikiran ini ke Muse-nya. */
+    val sentSlots: List<Int> = emptyList()
+) {
+    fun hasReference(): Boolean = referenceFileName.isNotBlank()
+    fun wasSentTo(slot: Int): Boolean = slot in sentSlots
+}
+
+/** Hasil terakhir satu slot — ingatan media ala MusangAPI memory.py.
+ *  Di MusangAPI, ingatan ini berisi media/frame terakhir per conversation
+ *  dan dipakai ulang sebagai referensi saat melanjutkan lintas akun.
+ *  Di MuseHub (tanpa server & tanpa ffmpeg) yang dicatat adalah file
+ *  hasil TERAKHIR yang diunduh slot itu ke folder Download aplikasi. */
+data class LastResult(
+    val slot: Int,
+    val fileName: String,
+    val filePath: String,
+    val kind: String,
     val createdAt: Long
 )
 
 data class RoomData(
     val tasks: List<SharedTask>,
-    val thoughts: List<SharedThought>
+    val thoughts: List<SharedThought>,
+    val lastResults: List<LastResult> = emptyList()
 )
 
 /**
@@ -91,7 +132,8 @@ class RoomStore(context: Context) {
                         doneSlots = o.optJSONArray("doneSlots")?.toIntList()
                             ?: emptyList(),
                         failedSlots = o.optJSONArray("failedSlots")?.toIntList()
-                            ?: emptyList()
+                            ?: emptyList(),
+                        stage = o.optInt("stage", 0)
                     )
                 )
             }
@@ -105,6 +147,26 @@ class RoomStore(context: Context) {
                         text = o.optString("text", ""),
                         author = o.optString("author", ""),
                         authorSlot = o.optInt("authorSlot", 0),
+                        createdAt = o.optLong("createdAt", 0L),
+                        referenceFileName = o.optString("referenceFileName", ""),
+                        referencePath = o.optString("referencePath", ""),
+                        referenceKind = o.optString("referenceKind", ""),
+                        referenceSlot = o.optInt("referenceSlot", 0),
+                        sentSlots = o.optJSONArray("sentSlots")?.toIntList()
+                            ?: emptyList()
+                    )
+                )
+            }
+            val lastResults = ArrayList<LastResult>()
+            val lastArr = obj.optJSONArray("lastResults") ?: JSONArray()
+            for (i in 0 until lastArr.length()) {
+                val o = lastArr.getJSONObject(i)
+                lastResults.add(
+                    LastResult(
+                        slot = o.optInt("slot", 0),
+                        fileName = o.optString("fileName", ""),
+                        filePath = o.optString("filePath", ""),
+                        kind = o.optString("kind", ""),
                         createdAt = o.optLong("createdAt", 0L)
                     )
                 )
@@ -112,7 +174,8 @@ class RoomStore(context: Context) {
             // Terbaru dulu, supaya yang baru dibuat langsung kelihatan.
             RoomData(
                 tasks.sortedByDescending { it.createdAt },
-                thoughts.sortedByDescending { it.createdAt }
+                thoughts.sortedByDescending { it.createdAt },
+                lastResults.sortedByDescending { it.createdAt }
             )
         } catch (e: Exception) {
             // File rusak -> mulai dari kosong, jangan crash aplikasi.
@@ -134,6 +197,7 @@ class RoomStore(context: Context) {
                         .put("assignedSlots", JSONArray(t.assignedSlots))
                         .put("doneSlots", JSONArray(t.doneSlots))
                         .put("failedSlots", JSONArray(t.failedSlots))
+                        .put("stage", t.stage)
                 )
             }
             obj.put("tasks", taskArr)
@@ -146,9 +210,26 @@ class RoomStore(context: Context) {
                         .put("author", th.author)
                         .put("authorSlot", th.authorSlot)
                         .put("createdAt", th.createdAt)
+                        .put("referenceFileName", th.referenceFileName)
+                        .put("referencePath", th.referencePath)
+                        .put("referenceKind", th.referenceKind)
+                        .put("referenceSlot", th.referenceSlot)
+                        .put("sentSlots", JSONArray(th.sentSlots))
                 )
             }
             obj.put("thoughts", thoughtArr)
+            val lastArr = JSONArray()
+            for (lr in data.lastResults) {
+                lastArr.put(
+                    JSONObject()
+                        .put("slot", lr.slot)
+                        .put("fileName", lr.fileName)
+                        .put("filePath", lr.filePath)
+                        .put("kind", lr.kind)
+                        .put("createdAt", lr.createdAt)
+                )
+            }
+            obj.put("lastResults", lastArr)
             val tmp = File(roomFile.parentFile, "$ROOM_FILE.tmp")
             tmp.writeText(obj.toString())
             // Ganti nama = atomik di filesystem yang sama.
@@ -162,7 +243,12 @@ class RoomStore(context: Context) {
     }
 
     /** Buat tugas baru. assignedSlots kosong = semua slot (1..5). */
-    fun addTask(prompt: String, createdBy: String, assignedSlots: List<Int>): SharedTask {
+    fun addTask(
+        prompt: String,
+        createdBy: String,
+        assignedSlots: List<Int>,
+        stage: Int = 0
+    ): SharedTask {
         synchronized(LOCK) {
             val data = loadLocked()
             val task = SharedTask(
@@ -172,14 +258,40 @@ class RoomStore(context: Context) {
                 createdAt = System.currentTimeMillis(),
                 assignedSlots = if (assignedSlots.isEmpty()) (1..5).toList() else assignedSlots,
                 doneSlots = emptyList(),
-                failedSlots = emptyList()
+                failedSlots = emptyList(),
+                stage = stage.coerceIn(STAGE_NAMES.indices)
             )
             saveLocked(data.copy(tasks = data.tasks + task))
             return task
         }
     }
 
+    /** Pindahkan tugas ke tahap produksi lain (papan Kanban studio). */
+    fun moveTaskStage(taskId: String, newStage: Int) {
+        synchronized(LOCK) {
+            val data = loadLocked()
+            val updated = data.tasks.map { t ->
+                if (t.id != taskId) t
+                else t.copy(stage = newStage.coerceIn(STAGE_NAMES.indices))
+            }
+            saveLocked(data.copy(tasks = updated))
+        }
+    }
+
     fun addThought(text: String, author: String, authorSlot: Int): SharedThought {
+        return addThought(text, author, authorSlot, null)
+    }
+
+    /** Buat pikiran baru. Bila [reference] diberikan (hasil terakhir akun
+     *  asal), pikiran itu membawa referensi tersebut — pola memory.py
+     *  MusangAPI: lanjutan lintas akun memakai media terakhir sebagai
+     *  referensi, bukan teks saja. */
+    fun addThought(
+        text: String,
+        author: String,
+        authorSlot: Int,
+        reference: LastResult?
+    ): SharedThought {
         synchronized(LOCK) {
             val data = loadLocked()
             val thought = SharedThought(
@@ -187,10 +299,49 @@ class RoomStore(context: Context) {
                 text = text,
                 author = author,
                 authorSlot = authorSlot,
-                createdAt = System.currentTimeMillis()
+                createdAt = System.currentTimeMillis(),
+                referenceFileName = reference?.fileName ?: "",
+                referencePath = reference?.filePath ?: "",
+                referenceKind = reference?.kind ?: "",
+                referenceSlot = reference?.slot ?: 0
             )
             saveLocked(data.copy(thoughts = data.thoughts + thought))
             return thought
+        }
+    }
+
+    /** Catat file hasil terakhir satu slot (dipanggil saat unduhan dari
+     *  slot itu berhasil). Hanya satu entri per slot yang disimpan. */
+    fun recordLastResult(slot: Int, fileName: String, filePath: String, kind: String) {
+        synchronized(LOCK) {
+            val data = loadLocked()
+            val entry = LastResult(
+                slot = slot,
+                fileName = fileName,
+                filePath = filePath,
+                kind = kind,
+                createdAt = System.currentTimeMillis()
+            )
+            val kept = data.lastResults.filter { it.slot != slot } + entry
+            saveLocked(data.copy(lastResults = kept))
+        }
+    }
+
+    /** Hasil terakhir slot ini, atau null bila slot itu belum pernah
+     *  mengunduh hasil apa pun. */
+    fun lastResultForSlot(slot: Int): LastResult? {
+        return load().lastResults.firstOrNull { it.slot == slot }
+    }
+
+    /** Tandai pikiran ini sudah dikirim ke Muse di satu slot. */
+    fun markThoughtSent(thoughtId: String, slot: Int) {
+        synchronized(LOCK) {
+            val data = loadLocked()
+            val updated = data.thoughts.map { th ->
+                if (th.id != thoughtId) th
+                else th.copy(sentSlots = (th.sentSlots + slot).distinct())
+            }
+            saveLocked(data.copy(thoughts = updated))
         }
     }
 
@@ -246,6 +397,14 @@ class RoomStore(context: Context) {
     companion object {
         private const val ROOM_FILE = "room.json"
         private val LOCK = Any()
+
+        /** Tahap produksi studio animasi di papan Kanban Ruang Bersama. */
+        val STAGE_NAMES = listOf(
+            "Naskah", "Storyboard", "Animasi", "Suara", "Edit", "Selesai"
+        )
+
+        fun stageName(stage: Int): String =
+            STAGE_NAMES.getOrElse(stage.coerceIn(STAGE_NAMES.indices)) { "Naskah" }
     }
 }
 
