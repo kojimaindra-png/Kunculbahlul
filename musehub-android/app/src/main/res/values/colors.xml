@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="musehub_primary">#3E4A3D</color>
+    <color name="musehub_accent">#C08A3E</color>
+    <color name="musehub_background">#F7F3EC</color>
+    <color name="musehub_text">#22271F</color>
+</resources>

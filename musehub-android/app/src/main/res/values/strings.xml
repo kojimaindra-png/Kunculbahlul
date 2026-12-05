@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MuseHub</string>
+    <string name="accounts_title">Akun Muse</string>
+    <string name="accounts_subtitle">Maksimal 5 akun, tiap akun sesi login terpisah</string>
+    <string name="add_account">+ Tambah Akun</string>
+    <string name="empty_accounts">Belum ada akun.\nKetuk \"+ Tambah Akun\" untuk mulai.</string>
+    <string name="send_prompt">Kirim Prompt</string>
+    <string name="batch_queue">Batch Queue</string>
+    <string name="reload">Muat Ulang</string>
+</resources>

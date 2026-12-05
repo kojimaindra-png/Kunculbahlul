@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.MuseHub" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="android:windowBackground">@color/musehub_background</item>
+        <item name="android:textColorPrimary">@color/musehub_text</item>
+    </style>
+</resources>
