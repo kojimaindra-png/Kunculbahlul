@@ -24,6 +24,13 @@
             </intent-filter>
         </activity>
 
+        <!-- Ruang Bersama: tugas & pikiran antar akun. Jalan di proses
+             utama (tanpa WebView), supaya semua slot bisa membaca file
+             room.json yang sama. -->
+        <activity
+            android:name=".RoomActivity"
+            android:exported="false" />
+
         <!-- Satu Activity per slot akun, masing-masing di proses Android
              terpisah. Di dalam proses itu, BaseAccountActivity memanggil
              WebView.setDataDirectorySuffix("slotN") SEBELUM WebView dibuat,
