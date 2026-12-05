@@ -1,12 +1,14 @@
-# MuseHub Android — v1.1.0-room (Multi-Login + Ruang Bersama)
+# MuseHub Android — v1.2.0-room (Multi-Login + Ruang Bersama + Ingatan Media)
 
 Versi Android dari **MuseHub MVP** desktop (Electron, di `../musehub-mvp/`).
 Fokus versi Android pertama ini **hanya inti multi-login**: mengelola sampai
 5 akun Muse milik sendiri, masing-masing dengan sesi login yang benar-benar
 terpisah, plus kirim prompt dan Batch Queue sederhana per akun.
 
-**v1.1 — Ruang Bersama (baru):** beberapa akun Muse kini saling terhubung
-dan berbagi tugas & pikiran, tanpa menyatukan login mereka. Lihat
+**v1.2 — Pikiran benar-benar sampai ke Muse (baru):** pikiran bersama kini
+bisa dikirim ke Muse akun lain, dengan hasil terakhir akun asal sebagai
+referensi — pola `memory.py` MusangAPI. **Papan studio animasi (baru):**
+Ruang Bersama kini tampil sebagai papan Kanban produksi animasi. Lihat
 "Ruang Bersama" di bawah.
 
 **Tidak ada fitur pembuatan akun massal** — sama seperti versi desktop,
@@ -18,18 +20,65 @@ Cara pakai:
 
 1. Di layar utama, ketuk **"Ruang Bersama — Tugas & Pikiran Antar Akun"**.
 2. **+ Tugas Baru** — tulis satu prompt/tugas, pilih akun mana yang
-   ditugasi (bisa satu, beberapa, atau semua). Tugas tersimpan dan
-   terlihat oleh semua akun.
-3. Buka layar salah satu akun yang ditugasi → status bawah layar akan
+   ditugasi (bisa satu, beberapa, atau semua), dan pilih tahap produksi
+   awalnya. Tugas tersimpan dan terlihat oleh semua akun.
+3. **Papan studio animasi** — tugas tampil sebagai kartu di papan Kanban
+   dengan 6 kolom tahap produksi: **Naskah → Storyboard → Animasi →
+   Suara → Edit → Selesai**. Geser papan ke samping untuk melihat semua
+   kolom. Ketuk kartu tugas untuk memindahkannya ke tahap berikutnya,
+   ke tahap lain, melihat detail, atau menghapusnya. Tugas lama dari
+   v1.1 yang belum punya tahap muncul di kolom Naskah.
+4. Buka layar salah satu akun yang ditugasi → status bawah layar akan
    menulis "Ada N tugas menunggu di Ruang Bersama". Ketuk **Tugas Saya**,
    pilih tugasnya, lalu **Jalankan di akun ini** — prompt dikirim lewat
    WebView akun itu, dan tugas ditandai selesai *untuk akun itu saja*.
    Akun lain tetap melihat tugasnya sebagai menunggu sampai mereka
    menjalankannya juga. Tombol **Tandai selesai** ada bila tugasnya
    ternyata sudah dikerjakan di luar aplikasi.
-4. **Pikiran Bersama** — baca pikiran/ide/hasil yang dibagikan akun lain,
+5. **Pikiran Bersama** — baca pikiran/ide/hasil yang dibagikan akun lain,
    supaya tidak mengulang dari nol. **+ Pikiran** (di layar akun) atau
    **+ Pikiran Baru** (di Ruang Bersama) untuk membagikan satu.
+
+**v1.2 — pikiran sampai ke Muse, dengan referensi (baru):** ini menjawab
+keluhan v1.1 bahwa Pikiran Bersama hanya tampil di aplikasi dan tidak
+berpengaruh ke AI Muse. Polanya diambil dari `memory.py` MusangAPI:
+MusangAPI melanjutkan pekerjaan lintas akun dengan mengunggah ulang
+media/frame terakhir sebagai referensi, bukan teks saja.
+
+- Setiap akun mengingat **file hasil terakhir yang diunduhnya**
+  (gambar/video ke folder Download aplikasi) — dicatat di `room.json`
+  sebagai `lastResults`, satu per slot.
+- Saat pikiran dibagikan dari layar akun (**+ Pikiran**), hasil terakhir
+  akun itu ikut tercatat sebagai referensi di pikiran tersebut (nama +
+  path file lokal). Dialognya menampilkan referensi yang akan ikut.
+- Di layar akun lain, buka **Pikiran Bersama**, pilih pikiran itu, lalu
+  ketuk **"Kirim pikiran ini ke Muse"**. Pikiran dikirim ke Muse akun
+  yang layarnya sedang terbuka, diawali label `[Lanjutan dari <akun>]`
+  dan catatan kontinuitas ("lanjutkan pekerjaan sebelumnya… jaga tokoh,
+  gaya, dan isi yang sama…").
+- **Bila ada referensi file:** prompt hanya **diisi ke composer, tidak
+  langsung dikirim**. Pengguna melampirkan dulu file referensi itu lewat
+  tombol + / lampirkan di composer Muse, lalu menekan kirim sendiri.
+  Tanpa referensi, pikiran dikirim langsung seperti tugas biasa.
+- Pikiran yang sudah dikirim ditandai per slot (`sentSlots`) dan tampil
+  sebagai "sudah dikirim ke Muse akun ini" di daftar, supaya tidak
+  terkirim dua kali tanpa sadar.
+
+Batasan jujur v1.2 (penting — jangan diklaim lebih):
+
+- File referensi **tidak dilampirkan otomatis** ke chat Muse. WebView
+  tidak bisa melampirkan file ke composer Muse secara programatik;
+  yang otomatis hanya teks pikiran + catatan kontinuitasnya. Lampiran
+  file tetap satu ketukan manual pengguna.
+- Referensi yang dicatat adalah **file hasil terakhir yang diunduh**,
+  bukan frame terakhir video yang diekstrak (MusangAPI memakai ffmpeg
+  untuk itu; aplikasi ini tidak membawa ffmpeg). Bila akun asal belum
+  pernah mengunduh hasil apa pun, pikiran dibagikan sebagai teks saja.
+- Pikiran yang dibuat dari layar Ruang Bersama (bukan dari layar akun)
+  tidak membawa referensi, karena layar itu tidak tahu hasil akun mana.
+- Pengiriman tetap manual per akun dan hanya bisa dari layar akun yang
+  terbuka — sama seperti tugas v1.1, tidak ada pengiriman otomatis di
+  latar belakang.
 
 Cara kerja teknis: tugas & pikiran disimpan di satu file JSON lokal
 (`filesDir/room.json`, kelas `RoomStore`) yang dibaca ulang dari disk
@@ -123,6 +172,14 @@ Android SDK 34 dan JDK 17 (sudah termasuk di Android Studio).
 - **Ruang Bersama (v1.1):** tugas bersama yang ditugaskan ke satu /
   beberapa / semua akun + pikiran bersama yang bisa dibaca semua akun
   (`RoomStore`, file `room.json` lintas proses; lihat di atas).
+- **Ruang Bersama v1.2:** pikiran bisa dikirim ke Muse akun lain lewat
+  tombol "Kirim pikiran ini ke Muse", dengan hasil unduhan terakhir akun
+  asal sebagai referensi (pola `memory.py` MusangAPI) + catatan
+  kontinuitas; file referensi dilampirkan manual oleh pengguna, dan
+  status terkirim dicatat per slot. **Papan studio animasi:** tugas
+  tampil sebagai kartu di papan Kanban 6 tahap produksi (Naskah,
+  Storyboard, Animasi, Suara, Edit, Selesai) dan bisa dipindah tahap
+  dengan ketuk kartu.
 
 ## Keterbatasan jujur (v1)
 
